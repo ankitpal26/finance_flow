@@ -1,0 +1,54 @@
+name: finance-flow-backend
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: finance_flow
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_dev_only
+      FINANCE_DB_OWNER_PASSWORD: finance_owner_dev
+      FINANCE_DB_APP_PASSWORD: finance_app_dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - finance-flow-postgres:/var/lib/postgresql/data
+      - ./deploy/postgres/00-roles.sh:/docker-entrypoint-initdb.d/00-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d finance_flow"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+  backend:
+    build: .
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      FINANCE_DB_URL: jdbc:postgresql://postgres:5432/finance_flow
+      FINANCE_DB_APP_USERNAME: finance_app
+      FINANCE_DB_APP_PASSWORD: finance_app_dev
+      FINANCE_DB_OWNER_USERNAME: finance_owner
+      FINANCE_DB_OWNER_PASSWORD: finance_owner_dev
+      FINANCE_FRONTEND_URL: http://localhost:5173
+      FINANCE_ALLOWED_ORIGINS: http://localhost:5173
+      FINANCE_MAIL_HOST: mailpit
+      FINANCE_MAIL_PORT: 1025
+      SESSION_COOKIE_NAME: FINANCE_SESSION
+      SESSION_COOKIE_SECURE: "false"
+      FINANCE_DEMO_ENABLED: "true"
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
+volumes:
+  finance-flow-postgres:

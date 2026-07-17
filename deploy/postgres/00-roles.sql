@@ -1,0 +1,3 @@
+-- Reference only. Docker Compose executes 00-roles.sh so passwords can be read
+-- from FINANCE_DB_OWNER_PASSWORD and FINANCE_DB_APP_PASSWORD.
+-- Role names intentionally remain stable because Flyway RLS grants target them.

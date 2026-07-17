@@ -1,0 +1,47 @@
+@base = http://localhost:8080/api/v1
+@email = demo@financeflow.local
+@password = ChangeMe123!
+
+### Obtain CSRF token and cookie
+GET {{base}}/auth/csrf
+
+> {%
+  client.global.set("csrf", response.body.token);
+%}
+
+### Login
+POST {{base}}/auth/login
+Content-Type: application/json
+X-XSRF-TOKEN: {{csrf}}
+
+{
+  "email": "{{email}}",
+  "password": "{{password}}"
+}
+
+### Current user
+GET {{base}}/auth/me
+
+### Setup aggregate
+GET {{base}}/setup
+
+### Dashboard for workbook month
+GET {{base}}/reports/dashboard?year=2026&month=6
+
+### List expenses
+GET {{base}}/expenses?from=2026-06-01&to=2026-07-01&page=0&size=25&sortBy=expenseDate&direction=desc
+
+### Create an expense
+POST {{base}}/expenses
+Content-Type: application/json
+X-XSRF-TOKEN: {{csrf}}
+Idempotency-Key: {{$uuid}}
+
+{
+  "expenseDate": "2026-06-02",
+  "description": "Example expense",
+  "categoryId": "replace-with-category-id",
+  "paymentMethodId": "replace-with-payment-method-id",
+  "amount": 125.50,
+  "notes": "Created from docs/api.http"
+}

@@ -1,0 +1,4 @@
+logging:
+  level:
+    com.financeflow.tracker: DEBUG
+    org.hibernate.SQL: INFO
