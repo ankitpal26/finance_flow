@@ -1,4 +1,5 @@
 target/
+.mvn/wrapper/dists/
 .idea/
 .vscode/
 *.iml

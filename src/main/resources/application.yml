@@ -2,9 +2,10 @@ spring:
   application:
     name: finance-flow-backend
   datasource:
-    url: ${FINANCE_DB_URL:jdbc:postgresql://localhost:5432/finance_flow}
+    url: ${FINANCE_DB_URL:jdbc:mysql://localhost:3306/finance_flow?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
     username: ${FINANCE_DB_APP_USERNAME:finance_app}
     password: ${FINANCE_DB_APP_PASSWORD:finance_app_dev}
+    driver-class-name: com.mysql.cj.jdbc.Driver
     hikari:
       maximum-pool-size: ${FINANCE_DB_POOL_SIZE:10}
       minimum-idle: 2
@@ -14,7 +15,7 @@ spring:
     enabled: true
     user: ${FINANCE_DB_OWNER_USERNAME:finance_owner}
     password: ${FINANCE_DB_OWNER_PASSWORD:finance_owner_dev}
-    locations: classpath:db/migration
+    locations: classpath:db/migration/mysql
     validate-migration-naming: true
   jpa:
     open-in-view: false
@@ -22,6 +23,9 @@ spring:
       ddl-auto: validate
     properties:
       hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+        type:
+          preferred_uuid_jdbc_type: CHAR
         jdbc:
           time_zone: UTC
         format_sql: false
@@ -30,6 +34,7 @@ spring:
     timeout: ${FINANCE_SESSION_TIMEOUT:30m}
     jdbc:
       initialize-schema: never
+      table-name: SPRING_SESSION
       cleanup-cron: "0 */5 * * * *"
   mail:
     host: ${FINANCE_MAIL_HOST:localhost}

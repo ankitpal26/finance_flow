@@ -23,9 +23,9 @@ public class ReportQueryRepository {
     public Totals totals(UUID userId, LocalDate from, LocalDate toExclusive) {
         String sql = """
                 SELECT
-                    COALESCE(SUM(amount) FILTER (WHERE bucket_snapshot = 'NEED'), 0) AS need_total,
-                    COALESCE(SUM(amount) FILTER (WHERE bucket_snapshot = 'WANT'), 0) AS want_total,
-                    COALESCE(SUM(amount) FILTER (WHERE bucket_snapshot = 'SAVING'), 0) AS saving_total,
+                    COALESCE(SUM(CASE WHEN bucket_snapshot = 'NEED' THEN amount ELSE 0 END), 0) AS need_total,
+                    COALESCE(SUM(CASE WHEN bucket_snapshot = 'WANT' THEN amount ELSE 0 END), 0) AS want_total,
+                    COALESCE(SUM(CASE WHEN bucket_snapshot = 'SAVING' THEN amount ELSE 0 END), 0) AS saving_total,
                     COUNT(*) AS transaction_count
                 FROM expense
                 WHERE user_id = :userId
@@ -55,11 +55,12 @@ public class ReportQueryRepository {
                 ORDER BY c.sort_order, c.name
                 """;
         return jdbc.query(sql, rangeParams(userId, from, toExclusive), (rs, rowNum) -> new CategorySpend(
-                rs.getObject("id", UUID.class), rs.getString("name"), rs.getString("color"),
+                uuid(rs.getString("id")), rs.getString("name"), rs.getString("color"),
                 BudgetBucket.valueOf(rs.getString("budget_bucket")), rs.getBigDecimal("total")));
     }
 
     public List<RecentExpense> recent(UUID userId, LocalDate from, LocalDate toExclusive, int limit) {
+        int safeLimit = Math.min(Math.max(limit, 1), 100);
         String sql = """
                 SELECT e.id, e.expense_date, e.description, e.amount, e.currency_code, e.bucket_snapshot,
                        c.name AS category_name, c.color AS category_color,
@@ -74,9 +75,9 @@ public class ReportQueryRepository {
                 ORDER BY e.expense_date DESC, e.created_at DESC
                 LIMIT :limit
                 """;
-        MapSqlParameterSource params = rangeParams(userId, from, toExclusive).addValue("limit", limit);
+        MapSqlParameterSource params = rangeParams(userId, from, toExclusive).addValue("limit", safeLimit);
         return jdbc.query(sql, params, (rs, rowNum) -> new RecentExpense(
-                rs.getObject("id", UUID.class), rs.getObject("expense_date", LocalDate.class),
+                uuid(rs.getString("id")), rs.getObject("expense_date", LocalDate.class),
                 rs.getString("description"), rs.getString("category_name"), rs.getString("category_color"),
                 rs.getString("payment_name"), BudgetBucket.valueOf(rs.getString("bucket_snapshot")),
                 rs.getBigDecimal("amount"), rs.getString("currency_code")));
@@ -100,7 +101,7 @@ public class ReportQueryRepository {
     public List<WeeklyRow> weekly(UUID userId, LocalDate from, LocalDate toExclusive,
                                   UUID categoryId, UUID paymentMethodId) {
         StringBuilder sql = new StringBuilder("""
-                SELECT date_trunc('week', expense_date)::date AS week_start,
+                SELECT DATE(DATE_SUB(expense_date, INTERVAL WEEKDAY(expense_date) DAY)) AS week_start,
                        COALESCE(SUM(amount), 0) AS total
                 FROM expense
                 WHERE user_id = :userId
@@ -111,13 +112,13 @@ public class ReportQueryRepository {
         MapSqlParameterSource params = rangeParams(userId, from, toExclusive);
         if (categoryId != null) {
             sql.append(" AND category_id = :categoryId\n");
-            params.addValue("categoryId", categoryId);
+            params.addValue("categoryId", categoryId.toString());
         }
         if (paymentMethodId != null) {
             sql.append(" AND payment_method_id = :paymentMethodId\n");
-            params.addValue("paymentMethodId", paymentMethodId);
+            params.addValue("paymentMethodId", paymentMethodId.toString());
         }
-        sql.append(" GROUP BY date_trunc('week', expense_date)::date ORDER BY week_start");
+        sql.append(" GROUP BY DATE(DATE_SUB(expense_date, INTERVAL WEEKDAY(expense_date) DAY)) ORDER BY week_start");
         return jdbc.query(sql.toString(), params, (rs, rowNum) -> new WeeklyRow(
                 rs.getObject("week_start", LocalDate.class), rs.getBigDecimal("total")));
     }
@@ -125,8 +126,8 @@ public class ReportQueryRepository {
     public List<CalendarDay> calendar(UUID userId, LocalDate from, LocalDate toExclusive) {
         String sql = """
                 SELECT expense_date,
-                       COALESCE(SUM(amount) FILTER (WHERE bucket_snapshot <> 'SAVING'), 0) AS spent,
-                       COALESCE(SUM(amount) FILTER (WHERE bucket_snapshot = 'SAVING'), 0) AS saved,
+                       COALESCE(SUM(CASE WHEN bucket_snapshot <> 'SAVING' THEN amount ELSE 0 END), 0) AS spent,
+                       COALESCE(SUM(CASE WHEN bucket_snapshot = 'SAVING' THEN amount ELSE 0 END), 0) AS saved,
                        COUNT(*) AS transaction_count
                 FROM expense
                 WHERE user_id = :userId
@@ -143,9 +144,13 @@ public class ReportQueryRepository {
 
     private MapSqlParameterSource rangeParams(UUID userId, LocalDate from, LocalDate toExclusive) {
         return new MapSqlParameterSource()
-                .addValue("userId", userId)
+                .addValue("userId", userId.toString())
                 .addValue("from", from)
                 .addValue("to", toExclusive);
+    }
+
+    private UUID uuid(String value) {
+        return UUID.fromString(value);
     }
 
     public record Totals(BigDecimal need, BigDecimal want, BigDecimal saving, long transactionCount) {

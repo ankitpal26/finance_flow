@@ -19,7 +19,6 @@ import com.financeflow.tracker.notification.application.EmailOutboxService;
 import com.financeflow.tracker.payment.domain.PaymentMethod;
 import com.financeflow.tracker.payment.domain.PaymentMethodRepository;
 import com.financeflow.tracker.payment.domain.PaymentMethodType;
-import com.financeflow.tracker.security.RlsTenantService;
 import com.financeflow.tracker.user.domain.AppUser;
 import com.financeflow.tracker.user.domain.AppUserRepository;
 import com.financeflow.tracker.user.domain.UserStatus;
@@ -48,7 +47,6 @@ public class AuthService {
     private final TokenService tokenService;
     private final EmailOutboxService outbox;
     private final SecurityAuditService audit;
-    private final RlsTenantService tenantService;
     private final FinancialPlanService financialPlans;
     private final ExpenseCategoryRepository categories;
     private final PaymentMethodRepository paymentMethods;
@@ -65,7 +63,6 @@ public class AuthService {
             TokenService tokenService,
             EmailOutboxService outbox,
             SecurityAuditService audit,
-            RlsTenantService tenantService,
             FinancialPlanService financialPlans,
             ExpenseCategoryRepository categories,
             PaymentMethodRepository paymentMethods,
@@ -80,7 +77,6 @@ public class AuthService {
         this.tokenService = tokenService;
         this.outbox = outbox;
         this.audit = audit;
-        this.tenantService = tenantService;
         this.financialPlans = financialPlans;
         this.categories = categories;
         this.paymentMethods = paymentMethods;
@@ -102,7 +98,6 @@ public class AuthService {
 
         AppUser user = users.save(AppUser.pending(
                 request.email(), normalized, passwordEncoder.encode(request.password()), request.displayName()));
-        tenantService.apply(user.getId());
         financialPlans.createDefaults(user.getId());
         createDefaultCategories(user.getId());
         createDefaultPaymentMethods(user.getId());

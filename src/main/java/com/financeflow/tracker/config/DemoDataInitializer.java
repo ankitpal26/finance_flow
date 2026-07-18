@@ -10,7 +10,6 @@ import com.financeflow.tracker.financial.application.FinancialPlanService;
 import com.financeflow.tracker.payment.domain.PaymentMethod;
 import com.financeflow.tracker.payment.domain.PaymentMethodRepository;
 import com.financeflow.tracker.payment.domain.PaymentMethodType;
-import com.financeflow.tracker.security.RlsTenantService;
 import com.financeflow.tracker.user.domain.AppUser;
 import com.financeflow.tracker.user.domain.AppUserRepository;
 import org.springframework.boot.ApplicationArguments;
@@ -34,19 +33,17 @@ public class DemoDataInitializer implements ApplicationRunner {
 
     private final AppUserRepository users;
     private final PasswordEncoder passwordEncoder;
-    private final RlsTenantService tenantService;
     private final FinancialPlanService financialPlans;
     private final ExpenseCategoryRepository categories;
     private final PaymentMethodRepository paymentMethods;
     private final ExpenseRepository expenses;
 
     public DemoDataInitializer(AppUserRepository users, PasswordEncoder passwordEncoder,
-                               RlsTenantService tenantService, FinancialPlanService financialPlans,
+                               FinancialPlanService financialPlans,
                                ExpenseCategoryRepository categories, PaymentMethodRepository paymentMethods,
                                ExpenseRepository expenses) {
         this.users = users;
         this.passwordEncoder = passwordEncoder;
-        this.tenantService = tenantService;
         this.financialPlans = financialPlans;
         this.categories = categories;
         this.paymentMethods = paymentMethods;
@@ -62,7 +59,6 @@ public class DemoDataInitializer implements ApplicationRunner {
                 passwordEncoder.encode(DEMO_PASSWORD), "Demo User");
         user.verifyEmail();
         user = users.save(user);
-        tenantService.apply(user.getId());
         financialPlans.createWorkbookDefaults(user.getId());
 
         List<ExpenseCategory> categoryList = categories.saveAll(List.of(

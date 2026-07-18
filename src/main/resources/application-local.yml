@@ -2,3 +2,12 @@ logging:
   level:
     com.financeflow.tracker: DEBUG
     org.hibernate.SQL: INFO
+
+management:
+  health:
+    mail:
+      enabled: false
+
+finance:
+  mail:
+    enabled: false
