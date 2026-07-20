@@ -1,5 +1,7 @@
 package com.financeflow.tracker;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.financeflow.tracker.audit.application.SecurityAuditService;
 import com.financeflow.tracker.audit.domain.AuditResult;
 import com.financeflow.tracker.audit.domain.SecurityAuditEventRepository;
@@ -43,6 +45,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -50,6 +53,7 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -63,6 +67,7 @@ import org.testcontainers.utility.MountableFile;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -74,6 +79,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -123,6 +130,7 @@ class MySqlIntegrationTest {
 
     @Autowired ApplicationContext applicationContext;
     @Autowired MockMvc mockMvc;
+    @Autowired ObjectMapper objectMapper;
     @Autowired JdbcTemplate jdbcTemplate;
     @Autowired NamedParameterJdbcTemplate namedJdbc;
     @Autowired PasswordEncoder passwordEncoder;
@@ -151,7 +159,7 @@ class MySqlIntegrationTest {
         assertThat(applicationContext).isNotNull();
         Integer successfulMigrations = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1", Integer.class);
-        assertThat(successfulMigrations).isEqualTo(2);
+        assertThat(successfulMigrations).isEqualTo(4);
 
         List<String> tables = jdbcTemplate.queryForList("SHOW TABLES", String.class);
         assertThat(tables).containsAll(Set.of(
@@ -165,8 +173,14 @@ class MySqlIntegrationTest {
                 "expense",
                 "security_audit_event",
                 "outbox_event",
+                "user_notification_preference",
+                "notification_delivery",
                 "SPRING_SESSION",
                 "SPRING_SESSION_ATTRIBUTES",
+                "statement_import_batch",
+                "statement_import_row",
+                "imported_transaction",
+                "merchant_category_rule",
                 "flyway_schema_history"
         ));
     }
@@ -234,6 +248,132 @@ class MySqlIntegrationTest {
         Integer remaining = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM SPRING_SESSION WHERE SESSION_ID = ?", Integer.class, sessionId);
         assertThat(remaining).isZero();
+    }
+
+    @Test
+    void bankStatementPreviewCommitDedupAndReportingWork() throws Exception {
+        UserBundle bundle = createUserBundle("statement-import");
+        MvcResult login = login(bundle.user().getEmail());
+        org.springframework.mock.web.MockHttpSession session =
+                (org.springframework.mock.web.MockHttpSession) login.getRequest().getSession(false);
+
+        MvcResult previewResult = mockMvc.perform(multipart("/api/v1/imports/bank-statements/preview")
+                        .file(statementFile("valid_statement.csv"))
+                        .file(mappingPart())
+                        .param("accountLabel", "Primary HDFC")
+                        .with(csrf())
+                        .session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary.totalRows").value(5))
+                .andExpect(jsonPath("$.summary.selectedRows").value(3))
+                .andReturn();
+        JsonNode preview = objectMapper.readTree(previewResult.getResponse().getContentAsString());
+        String importId = preview.get("importId").asText();
+
+        assertThat(expenses.findAllByUserIdAndDeletedAtIsNullOrderByExpenseDateDescCreatedAtDesc(bundle.user().getId()))
+                .isEmpty();
+
+        mockMvc.perform(post("/api/v1/imports/{importId}/commit", importId)
+                        .with(csrf())
+                        .session(session)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "createMerchantRules": true }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.canonicalTransactionsCreated").value(3))
+                .andExpect(jsonPath("$.createdExpenses").value(3));
+
+        authenticate(bundle.user());
+        assertThat(reports.monthly(2026, 7).totalOutflow()).isEqualByComparingTo("1329.00");
+
+        MvcResult duplicatePreview = mockMvc.perform(multipart("/api/v1/imports/bank-statements/preview")
+                        .file(statementFile("valid_statement.csv"))
+                        .file(mappingPart())
+                        .param("accountLabel", "Primary HDFC")
+                        .with(csrf())
+                        .session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary.duplicateRows").value(3))
+                .andReturn();
+        String duplicateImportId = objectMapper.readTree(duplicatePreview.getResponse().getContentAsString())
+                .get("importId").asText();
+        mockMvc.perform(post("/api/v1/imports/{importId}/commit", duplicateImportId)
+                        .with(csrf())
+                        .session(session)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.createdExpenses").value(0));
+    }
+
+    @Test
+    void bankStatementImportAccessAndReferenceOwnershipAreScoped() throws Exception {
+        UserBundle userA = createUserBundle("import-a");
+        UserBundle userB = createUserBundle("import-b");
+        MvcResult aLogin = login(userA.user().getEmail());
+        MvcResult bLogin = login(userB.user().getEmail());
+        org.springframework.mock.web.MockHttpSession aSession =
+                (org.springframework.mock.web.MockHttpSession) aLogin.getRequest().getSession(false);
+        org.springframework.mock.web.MockHttpSession bSession =
+                (org.springframework.mock.web.MockHttpSession) bLogin.getRequest().getSession(false);
+
+        mockMvc.perform(multipart("/api/v1/imports/bank-statements/inspect")
+                        .file(statementFile("valid_statement.csv"))
+                        .with(csrf()))
+                .andExpect(status().isUnauthorized());
+
+        MvcResult bPreviewResult = mockMvc.perform(multipart("/api/v1/imports/bank-statements/preview")
+                        .file(statementFile("valid_statement.csv"))
+                        .file(mappingPart())
+                        .param("accountLabel", "B Account")
+                        .with(csrf())
+                        .session(bSession))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode bPreview = objectMapper.readTree(bPreviewResult.getResponse().getContentAsString());
+        String importId = bPreview.get("importId").asText();
+        String rowId = bPreview.at("/rows/content/0/id").asText();
+        long rowVersion = bPreview.at("/rows/content/0/version").asLong();
+
+        mockMvc.perform(get("/api/v1/imports/{importId}", importId).session(aSession))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/imports/{importId}/rows", importId).session(aSession))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/v1/imports/{importId}/commit", importId)
+                        .with(csrf())
+                        .session(aSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(patch("/api/v1/imports/{importId}/rows/{rowId}", importId, rowId)
+                        .with(csrf())
+                        .session(bSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "includeInCommit": true,
+                                  "confirmedCategoryId": "%s",
+                                  "confirmedPaymentMethodId": "%s",
+                                  "version": %d
+                                }
+                                """.formatted(userA.category().getId(), userB.paymentMethod().getId(), rowVersion)))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(patch("/api/v1/imports/{importId}/rows/{rowId}", importId, rowId)
+                        .with(csrf())
+                        .session(bSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "includeInCommit": true,
+                                  "confirmedCategoryId": "%s",
+                                  "confirmedPaymentMethodId": "%s",
+                                  "version": %d
+                                }
+                                """.formatted(userB.category().getId(), userA.paymentMethod().getId(), rowVersion)))
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -505,6 +645,30 @@ class MySqlIntegrationTest {
                         .addValue("clientRequestId", key),
                 Integer.class
         );
+    }
+
+    private MockMultipartFile statementFile(String name) throws Exception {
+        return new MockMultipartFile("file", name, "text/csv",
+                new ClassPathResource("statement-import/" + name).getContentAsByteArray());
+    }
+
+    private MockMultipartFile mappingPart() {
+        return new MockMultipartFile("mapping", "mapping.json", MediaType.APPLICATION_JSON_VALUE,
+                """
+                {
+                  "transactionDateColumn": "Transaction Date",
+                  "narrationColumn": "Narration",
+                  "referenceNumberColumn": "Reference No",
+                  "debitAmountColumn": "Debit",
+                  "creditAmountColumn": "Credit",
+                  "balanceColumn": "Balance",
+                  "accountLabel": "Primary HDFC",
+                  "currencyCode": "INR",
+                  "decimalSeparator": ".",
+                  "thousandsSeparator": ",",
+                  "negativeAmountMeansDebit": false
+                }
+                """.getBytes(StandardCharsets.UTF_8));
     }
 
     private void insertExpenseDirectly(UUID userId, UUID categoryId, UUID paymentMethodId, String requestId) {

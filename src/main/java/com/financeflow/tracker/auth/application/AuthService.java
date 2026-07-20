@@ -2,6 +2,7 @@ package com.financeflow.tracker.auth.application;
 
 import com.financeflow.tracker.audit.application.SecurityAuditService;
 import com.financeflow.tracker.audit.domain.AuditResult;
+import com.financeflow.tracker.audit.domain.SecurityAuditEvent;
 import com.financeflow.tracker.auth.api.AuthDtos.CurrentUserResponse;
 import com.financeflow.tracker.auth.api.AuthDtos.RegisterRequest;
 import com.financeflow.tracker.auth.api.AuthDtos.SessionResponse;
@@ -16,6 +17,7 @@ import com.financeflow.tracker.common.web.EmailNormalizer;
 import com.financeflow.tracker.common.web.RequestMetadata;
 import com.financeflow.tracker.financial.application.FinancialPlanService;
 import com.financeflow.tracker.notification.application.EmailOutboxService;
+import com.financeflow.tracker.notification.application.SecurityAlertService;
 import com.financeflow.tracker.payment.domain.PaymentMethod;
 import com.financeflow.tracker.payment.domain.PaymentMethodRepository;
 import com.financeflow.tracker.payment.domain.PaymentMethodType;
@@ -47,6 +49,7 @@ public class AuthService {
     private final TokenService tokenService;
     private final EmailOutboxService outbox;
     private final SecurityAuditService audit;
+    private final SecurityAlertService securityAlerts;
     private final FinancialPlanService financialPlans;
     private final ExpenseCategoryRepository categories;
     private final PaymentMethodRepository paymentMethods;
@@ -63,6 +66,7 @@ public class AuthService {
             TokenService tokenService,
             EmailOutboxService outbox,
             SecurityAuditService audit,
+            SecurityAlertService securityAlerts,
             FinancialPlanService financialPlans,
             ExpenseCategoryRepository categories,
             PaymentMethodRepository paymentMethods,
@@ -77,6 +81,7 @@ public class AuthService {
         this.tokenService = tokenService;
         this.outbox = outbox;
         this.audit = audit;
+        this.securityAlerts = securityAlerts;
         this.financialPlans = financialPlans;
         this.categories = categories;
         this.paymentMethods = paymentMethods;
@@ -155,8 +160,9 @@ public class AuthService {
         user.changePassword(passwordEncoder.encode(newPassword));
         token.consume();
         revokeAllSessions(user.getEmailNormalized(), null);
-        audit.record(user.getId(), "PASSWORD_RESET_COMPLETED", AuditResult.SUCCESS, metadata,
+        SecurityAuditEvent event = audit.record(user.getId(), "PASSWORD_RESET_COMPLETED", AuditResult.SUCCESS, metadata,
                 "USER", user.getId().toString(), Map.of());
+        securityAlerts.passwordChanged(event);
     }
 
     @Transactional
@@ -170,8 +176,9 @@ public class AuthService {
         }
         user.changePassword(passwordEncoder.encode(newPassword));
         revokeAllSessions(user.getEmailNormalized(), currentSessionId);
-        audit.record(userId, "PASSWORD_CHANGED", AuditResult.SUCCESS, metadata,
+        SecurityAuditEvent event = audit.record(userId, "PASSWORD_CHANGED", AuditResult.SUCCESS, metadata,
                 "USER", userId.toString(), Map.of());
+        securityAlerts.passwordChanged(event);
     }
 
     @Transactional(readOnly = true)
@@ -196,8 +203,9 @@ public class AuthService {
     public CurrentUserResponse recordLoginSuccess(UUID userId, RequestMetadata metadata) {
         AppUser user = requireUser(userId);
         user.recordSuccessfulLogin();
-        audit.record(userId, "LOGIN", AuditResult.SUCCESS, metadata,
+        SecurityAuditEvent event = audit.record(userId, "LOGIN", AuditResult.SUCCESS, metadata,
                 "USER", userId.toString(), Map.of());
+        securityAlerts.login(event);
         return CurrentUserResponse.from(user);
     }
 

@@ -44,12 +44,19 @@ spring:
     properties:
       mail.smtp.auth: ${FINANCE_MAIL_AUTH:false}
       mail.smtp.starttls.enable: ${FINANCE_MAIL_STARTTLS:false}
+      ail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
   mvc:
     problemdetails:
       enabled: true
   jackson:
     default-property-inclusion: non_null
     time-zone: UTC
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 12MB
 
 server:
   port: ${PORT:8080}
@@ -90,6 +97,42 @@ app:
     failed-login-limit: 5
     lock-minutes: 15
     auth-rate-limit-per-minute: 30
+
+finance:
+  statement-import:
+    max-file-size-bytes: ${FINANCE_STATEMENT_IMPORT_MAX_FILE_SIZE_BYTES:10485760}
+    max-rows: ${FINANCE_STATEMENT_IMPORT_MAX_ROWS:10000}
+    max-columns: ${FINANCE_STATEMENT_IMPORT_MAX_COLUMNS:100}
+    preview-sample-rows: ${FINANCE_STATEMENT_IMPORT_PREVIEW_SAMPLE_ROWS:10}
+    abandoned-preview-retention-days: ${FINANCE_STATEMENT_IMPORT_ABANDONED_PREVIEW_RETENTION_DAYS:30}
+  notifications:
+    whatsapp:
+      enabled: ${WHATSAPP_ENABLED:false}
+      provider: ${WHATSAPP_PROVIDER:TWILIO}
+      sandbox: ${TWILIO_WHATSAPP_SANDBOX:true}
+      allow-freeform-in-service-window: ${TWILIO_WHATSAPP_ALLOW_FREEFORM:true}
+      retry:
+        max-attempts: ${WHATSAPP_RETRY_MAX_ATTEMPTS:5}
+        initial-delay-seconds: ${WHATSAPP_RETRY_INITIAL_DELAY_SECONDS:60}
+      scheduling:
+        daily-scan-cron: ${WHATSAPP_DAILY_SCAN_CRON:0 */5 * * * *}
+        weekly-scan-cron: ${WHATSAPP_WEEKLY_SCAN_CRON:0 */15 * * * *}
+      twilio:
+        account-sid: ${TWILIO_ACCOUNT_SID:}
+        auth-token: ${TWILIO_AUTH_TOKEN:}
+        from: ${TWILIO_WHATSAPP_FROM:}
+        public-base-url: ${FINANCE_PUBLIC_BASE_URL:}
+        sandbox-join-code: ${TWILIO_WHATSAPP_SANDBOX_JOIN_CODE:}
+        content-sids:
+          test: ${TWILIO_CONTENT_SID_TEST:}
+          daily-summary: ${TWILIO_CONTENT_SID_DAILY_SUMMARY:}
+          weekly-summary: ${TWILIO_CONTENT_SID_WEEKLY_SUMMARY:}
+          budget-alert: ${TWILIO_CONTENT_SID_BUDGET_ALERT:}
+          import-review: ${TWILIO_CONTENT_SID_IMPORT_REVIEW:}
+          security-alert: ${TWILIO_CONTENT_SID_SECURITY_ALERT:}
+    encryption:
+      phone-encryption-key: ${FINANCE_PHONE_ENCRYPTION_KEY:}
+      phone-lookup-hmac-key: ${FINANCE_PHONE_LOOKUP_HMAC_KEY:}
 
 logging:
   pattern:

@@ -27,6 +27,9 @@ public class OutboxEvent {
     @Column(name = "payload_json", nullable = false, columnDefinition = "text")
     private String payloadJson;
 
+    @Column(name = "idempotency_key", length = 255)
+    private String idempotencyKey;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private OutboxStatus status;
@@ -40,6 +43,12 @@ public class OutboxEvent {
     @Column(name = "last_error", length = 1000)
     private String lastError;
 
+    @Column(name = "processing_started_at")
+    private Instant processingStartedAt;
+
+    @Column(name = "processing_lease_until")
+    private Instant processingLeaseUntil;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -50,9 +59,14 @@ public class OutboxEvent {
     protected OutboxEvent() {}
 
     public static OutboxEvent pending(String eventType, String payloadJson) {
+        return pending(eventType, payloadJson, null);
+    }
+
+    public static OutboxEvent pending(String eventType, String payloadJson, String idempotencyKey) {
         OutboxEvent event = new OutboxEvent();
         event.eventType = eventType;
         event.payloadJson = payloadJson;
+        event.idempotencyKey = idempotencyKey;
         event.status = OutboxStatus.PENDING;
         event.nextAttemptAt = Instant.now();
         return event;
@@ -61,24 +75,53 @@ public class OutboxEvent {
     public UUID getId() { return id; }
     public String getEventType() { return eventType; }
     public String getPayloadJson() { return payloadJson; }
+    public String getIdempotencyKey() { return idempotencyKey; }
     public OutboxStatus getStatus() { return status; }
     public int getAttempts() { return attempts; }
     public Instant getNextAttemptAt() { return nextAttemptAt; }
     public String getLastError() { return lastError; }
+    public Instant getProcessingStartedAt() { return processingStartedAt; }
+    public Instant getProcessingLeaseUntil() { return processingLeaseUntil; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getProcessedAt() { return processedAt; }
 
-    public void markProcessing() { this.status = OutboxStatus.PROCESSING; }
-    public void markSent() { this.status = OutboxStatus.SENT; this.processedAt = Instant.now(); this.lastError = null; }
+    public void markProcessing(Instant now, Instant leaseUntil) {
+        this.status = OutboxStatus.PROCESSING;
+        this.processingStartedAt = now;
+        this.processingLeaseUntil = leaseUntil;
+    }
+
+    public void markSent() {
+        this.status = OutboxStatus.SENT;
+        this.processedAt = Instant.now();
+        this.lastError = null;
+        this.processingLeaseUntil = null;
+    }
+
+    public void markRetry(String error, Instant nextAttemptAt) {
+        this.attempts++;
+        this.lastError = safeError(error);
+        this.status = OutboxStatus.PENDING;
+        this.nextAttemptAt = nextAttemptAt;
+        this.processingLeaseUntil = null;
+    }
+
     public void markFailed(String error) {
         this.attempts++;
-        this.lastError = error == null ? "Unknown mail failure" : error.substring(0, Math.min(error.length(), 1000));
-        if (attempts >= 8) {
-            this.status = OutboxStatus.FAILED;
-        } else {
-            this.status = OutboxStatus.PENDING;
-            long delayMinutes = Math.min(60, 1L << Math.min(attempts, 6));
-            this.nextAttemptAt = Instant.now().plusSeconds(delayMinutes * 60);
-        }
+        this.status = OutboxStatus.FAILED;
+        this.lastError = safeError(error);
+        this.processedAt = Instant.now();
+        this.processingLeaseUntil = null;
+    }
+
+    public void markCancelled() {
+        this.status = OutboxStatus.CANCELLED;
+        this.processedAt = Instant.now();
+        this.processingLeaseUntil = null;
+    }
+
+    private String safeError(String error) {
+        String value = error == null ? "Unknown outbox failure" : error;
+        return value.substring(0, Math.min(value.length(), 1000));
     }
 }

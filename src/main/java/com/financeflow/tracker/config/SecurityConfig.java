@@ -24,6 +24,7 @@ import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -92,7 +93,10 @@ public class SecurityConfig {
             .cors(Customizer.withDefaults())
             .csrf(csrf -> csrf
                     .csrfTokenRepository(csrfRepository)
-                    .csrfTokenRequestHandler(new SpaCsrfTokenRequestHandler()))
+                    .csrfTokenRequestHandler(new SpaCsrfTokenRequestHandler())
+                    .ignoringRequestMatchers(
+                            new AntPathRequestMatcher("/api/v1/webhooks/twilio/whatsapp/status", "POST"),
+                            new AntPathRequestMatcher("/api/v1/webhooks/twilio/whatsapp/inbound", "POST")))
             .securityContext(context -> context.securityContextRepository(securityContextRepository))
             .sessionManagement(session -> session
                     .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
@@ -107,6 +111,10 @@ public class SecurityConfig {
                             "/api/v1/auth/resend-verification",
                             "/api/v1/auth/forgot-password",
                             "/api/v1/auth/reset-password"
+                    ).permitAll()
+                    .requestMatchers(
+                            new AntPathRequestMatcher("/api/v1/webhooks/twilio/whatsapp/status", "POST"),
+                            new AntPathRequestMatcher("/api/v1/webhooks/twilio/whatsapp/inbound", "POST")
                     ).permitAll()
                     .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                     .requestMatchers("/api/**").authenticated()

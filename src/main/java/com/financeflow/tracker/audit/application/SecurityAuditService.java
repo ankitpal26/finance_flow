@@ -27,9 +27,9 @@ public class SecurityAuditService {
     }
 
     @Transactional
-    public void record(UUID userId, String eventType, AuditResult result, RequestMetadata metadata,
-                       String entityType, String entityId, Map<String, ?> details) {
-        events.save(SecurityAuditEvent.create(
+    public SecurityAuditEvent record(UUID userId, String eventType, AuditResult result, RequestMetadata metadata,
+                                     String entityType, String entityId, Map<String, ?> details) {
+        return events.save(SecurityAuditEvent.create(
                 userId, eventType, result, entityType, entityId,
                 metadata == null ? null : metadata.ipAddress(),
                 metadata == null ? null : metadata.userAgent(),

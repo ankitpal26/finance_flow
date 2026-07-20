@@ -51,6 +51,15 @@ public class Expense extends BaseEntity {
     @Column(name = "client_request_id", length = 100)
     private String clientRequestId;
 
+    @Column(name = "source_transaction_id")
+    private UUID sourceTransactionId;
+
+    @Column(name = "auto_categorized", nullable = false)
+    private boolean autoCategorized;
+
+    @Column(name = "category_confidence", precision = 5, scale = 4)
+    private BigDecimal categoryConfidence;
+
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
@@ -66,6 +75,19 @@ public class Expense extends BaseEntity {
         expense.source = source;
         expense.currencyCode = currencyCode;
         expense.update(date, description, categoryId, paymentMethodId, bucket, amount, notes);
+        return expense;
+    }
+
+    public static Expense createImported(UUID userId, LocalDate date, String description,
+                                         UUID categoryId, UUID paymentMethodId, BudgetBucket bucket,
+                                         BigDecimal amount, String currencyCode, String notes,
+                                         UUID sourceTransactionId, boolean autoCategorized,
+                                         BigDecimal categoryConfidence) {
+        Expense expense = create(userId, date, description, categoryId, paymentMethodId, bucket,
+                amount, currencyCode, notes, ExpenseSource.BANK_STATEMENT, null);
+        expense.sourceTransactionId = sourceTransactionId;
+        expense.autoCategorized = autoCategorized;
+        expense.categoryConfidence = categoryConfidence;
         return expense;
     }
 
@@ -93,5 +115,8 @@ public class Expense extends BaseEntity {
     public String getNotes() { return notes; }
     public ExpenseSource getSource() { return source; }
     public String getClientRequestId() { return clientRequestId; }
+    public UUID getSourceTransactionId() { return sourceTransactionId; }
+    public boolean isAutoCategorized() { return autoCategorized; }
+    public BigDecimal getCategoryConfidence() { return categoryConfidence; }
     public Instant getDeletedAt() { return deletedAt; }
 }

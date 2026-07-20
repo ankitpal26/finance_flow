@@ -16,6 +16,8 @@ import com.financeflow.tracker.expense.domain.ExpenseSource;
 import com.financeflow.tracker.expense.domain.ExpenseSpecifications;
 import com.financeflow.tracker.financial.application.BudgetCalculator;
 import com.financeflow.tracker.financial.domain.FinancialSettingsRepository;
+import com.financeflow.tracker.notification.application.BudgetAlertService;
+import com.financeflow.tracker.notification.application.BudgetAlertService.ExpenseSpendSnapshot;
 import com.financeflow.tracker.payment.domain.PaymentMethod;
 import com.financeflow.tracker.payment.domain.PaymentMethodRepository;
 import org.springframework.data.domain.Page;
@@ -43,13 +45,16 @@ public class ExpenseService {
     private final ExpenseCategoryRepository categories;
     private final PaymentMethodRepository paymentMethods;
     private final FinancialSettingsRepository financialSettings;
+    private final BudgetAlertService budgetAlerts;
 
     public ExpenseService(ExpenseRepository expenses, ExpenseCategoryRepository categories,
-                          PaymentMethodRepository paymentMethods, FinancialSettingsRepository financialSettings) {
+                          PaymentMethodRepository paymentMethods, FinancialSettingsRepository financialSettings,
+                          BudgetAlertService budgetAlerts) {
         this.expenses = expenses;
         this.categories = categories;
         this.paymentMethods = paymentMethods;
         this.financialSettings = financialSettings;
+        this.budgetAlerts = budgetAlerts;
     }
 
     @Transactional(readOnly = true)
@@ -131,16 +136,24 @@ public class ExpenseService {
         if (expense.getVersion() != request.version()) {
             throw ApiException.conflict("VERSION_CONFLICT", "The expense has changed. Reload and try again.");
         }
+        ExpenseSpendSnapshot before = snapshot(expense);
         ExpenseCategory category = requireCategory(request.categoryId(), userId, true);
         PaymentMethod paymentMethod = requirePayment(request.paymentMethodId(), userId, true);
         expense.update(request.expenseDate(), request.description(), category.getId(), paymentMethod.getId(),
                 category.getBudgetBucket(), BudgetCalculator.money(request.amount()), request.notes());
+        expenses.flush();
+        budgetAlerts.evaluateExpenseChange(userId, before, snapshot(expense));
         return ExpenseResponse.from(expense, category, paymentMethod);
     }
 
     @Transactional
     public void delete(UUID id) {
-        requireOwned(id, CurrentUser.requireId()).softDelete();
+        UUID userId = CurrentUser.requireId();
+        Expense expense = requireOwned(id, userId);
+        ExpenseSpendSnapshot before = snapshot(expense);
+        expense.softDelete();
+        expenses.flush();
+        budgetAlerts.evaluateExpenseChange(userId, before, null);
     }
 
     @Transactional(readOnly = true)
@@ -187,7 +200,14 @@ public class ExpenseService {
                 userId, request.expenseDate(), request.description(), category.getId(), paymentMethod.getId(),
                 category.getBudgetBucket(), BudgetCalculator.money(request.amount()), currency,
                 request.notes(), source, idempotencyKey);
-        return ExpenseResponse.from(expenses.save(expense), category, paymentMethod);
+        Expense saved = expenses.save(expense);
+        expenses.flush();
+        budgetAlerts.evaluateExpenseChange(userId, null, snapshot(saved));
+        return ExpenseResponse.from(saved, category, paymentMethod);
+    }
+
+    private ExpenseSpendSnapshot snapshot(Expense expense) {
+        return new ExpenseSpendSnapshot(expense.getExpenseDate(), expense.getBucketSnapshot(), expense.getAmount());
     }
 
     private Expense requireOwned(UUID id, UUID userId) {

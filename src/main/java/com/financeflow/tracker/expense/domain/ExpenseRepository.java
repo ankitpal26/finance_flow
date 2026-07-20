@@ -10,5 +10,6 @@ import java.util.UUID;
 public interface ExpenseRepository extends JpaRepository<Expense, UUID>, JpaSpecificationExecutor<Expense> {
     Optional<Expense> findByIdAndUserIdAndDeletedAtIsNull(UUID id, UUID userId);
     Optional<Expense> findByUserIdAndClientRequestIdAndDeletedAtIsNull(UUID userId, String clientRequestId);
+    boolean existsByUserIdAndSourceTransactionIdAndDeletedAtIsNull(UUID userId, UUID sourceTransactionId);
     List<Expense> findAllByUserIdAndDeletedAtIsNullOrderByExpenseDateDescCreatedAtDesc(UUID userId);
 }

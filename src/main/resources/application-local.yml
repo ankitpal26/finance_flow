@@ -6,8 +6,15 @@ logging:
 management:
   health:
     mail:
-      enabled: false
+      enabled: true
 
 finance:
   mail:
-    enabled: false
+    enabled: true
+
+  outbox:
+    processing-enabled: true
+
+  notifications:
+    whatsapp:
+      enabled: ${WHATSAPP_ENABLED:false}

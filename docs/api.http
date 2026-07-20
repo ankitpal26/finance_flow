@@ -45,3 +45,111 @@ Idempotency-Key: {{$uuid}}
   "amount": 125.50,
   "notes": "Created from docs/api.http"
 }
+
+### Inspect bank statement CSV
+POST {{base}}/imports/bank-statements/inspect
+Content-Type: multipart/form-data; boundary=statement-boundary
+X-XSRF-TOKEN: {{csrf}}
+
+--statement-boundary
+Content-Disposition: form-data; name="file"; filename="valid_statement.csv"
+Content-Type: text/csv
+
+< ../src/test/resources/statement-import/valid_statement.csv
+--statement-boundary--
+
+### Preview bank statement CSV
+POST {{base}}/imports/bank-statements/preview?accountLabel=Primary%20HDFC
+Content-Type: multipart/form-data; boundary=statement-boundary
+X-XSRF-TOKEN: {{csrf}}
+
+--statement-boundary
+Content-Disposition: form-data; name="file"; filename="valid_statement.csv"
+Content-Type: text/csv
+
+< ../src/test/resources/statement-import/valid_statement.csv
+--statement-boundary
+Content-Disposition: form-data; name="mapping"; filename="mapping.json"
+Content-Type: application/json
+
+{
+  "transactionDateColumn": "Transaction Date",
+  "narrationColumn": "Narration",
+  "referenceNumberColumn": "Reference No",
+  "debitAmountColumn": "Debit",
+  "creditAmountColumn": "Credit",
+  "balanceColumn": "Balance",
+  "accountLabel": "Primary HDFC",
+  "currencyCode": "INR",
+  "decimalSeparator": ".",
+  "thousandsSeparator": ",",
+  "negativeAmountMeansDebit": false
+}
+--statement-boundary--
+
+### List import rows
+GET {{base}}/imports/replace-with-import-id/rows?page=0&size=50
+
+### Commit import
+POST {{base}}/imports/replace-with-import-id/commit
+Content-Type: application/json
+X-XSRF-TOKEN: {{csrf}}
+
+{
+  "createMerchantRules": true
+}
+
+### Notification capabilities
+GET {{base}}/notification-capabilities
+
+### Get notification preferences
+GET {{base}}/notification-preferences
+
+### WhatsApp opt in
+POST {{base}}/notification-preferences/whatsapp/opt-in
+Content-Type: application/json
+X-XSRF-TOKEN: {{csrf}}
+
+{
+  "phoneNumber": "+919876543210",
+  "consentAccepted": true,
+  "consentTextVersion": "WHATSAPP_CONSENT_V1",
+  "dailySummaryEnabled": true,
+  "dailySummaryTime": "21:00",
+  "timezone": "Asia/Kolkata"
+}
+
+### Update notification preferences
+PUT {{base}}/notification-preferences
+Content-Type: application/json
+X-XSRF-TOKEN: {{csrf}}
+
+{
+  "whatsappEnabled": true,
+  "dailySummaryEnabled": true,
+  "dailySummaryTime": "21:00",
+  "weeklySummaryEnabled": true,
+  "weeklySummaryDay": "SUNDAY",
+  "weeklySummaryTime": "20:00",
+  "budgetAlertEnabled": true,
+  "importAlertEnabled": true,
+  "securityAlertEnabled": true,
+  "timezone": "Asia/Kolkata",
+  "version": 0
+}
+
+### Queue WhatsApp test
+POST {{base}}/notification-preferences/whatsapp/test
+Content-Type: application/json
+X-XSRF-TOKEN: {{csrf}}
+
+{
+  "idempotencyKey": "{{$uuid}}"
+}
+
+### WhatsApp opt out
+POST {{base}}/notification-preferences/whatsapp/opt-out
+X-XSRF-TOKEN: {{csrf}}
+
+### List notification deliveries
+GET {{base}}/notification-deliveries?page=0&size=25
