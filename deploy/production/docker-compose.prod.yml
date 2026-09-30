@@ -1,0 +1,82 @@
+name: finance-flow
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${FINANCE_DB_ROOT_PASSWORD}
+      MYSQL_DATABASE: finance_flow
+      MYSQL_USER: finance_owner
+      MYSQL_PASSWORD: ${FINANCE_DB_OWNER_PASSWORD}
+      FINANCE_DB_APP_PASSWORD: ${FINANCE_DB_APP_PASSWORD}
+      TZ: UTC
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+00:00
+      - --sql-mode=STRICT_TRANS_TABLES,ONLY_FULL_GROUP_BY,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION
+    volumes:
+      - finance-flow-mysql:/var/lib/mysql
+      - ../mysql/01-docker-users.sh:/docker-entrypoint-initdb.d/01-docker-users.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$${MYSQL_ROOT_PASSWORD} --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks: [internal]
+
+  backend:
+    build:
+      context: ../..
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      FINANCE_DB_URL: jdbc:mysql://mysql:3306/finance_flow?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      FINANCE_DB_APP_USERNAME: finance_app
+      FINANCE_DB_OWNER_USERNAME: finance_owner
+      SESSION_COOKIE_SECURE: "true"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  frontend:
+    build:
+      context: ../../../finance-flow-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [internal]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      FINANCE_DOMAIN: ${FINANCE_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+    networks: [internal]
+
+networks:
+  internal:
+
+volumes:
+  finance-flow-mysql:
+  caddy_data:
+  caddy_config:

@@ -4,4 +4,5 @@ target/
 .vscode/
 *.iml
 .env
+deploy/production/.deploy.lock
 .DS_Store
